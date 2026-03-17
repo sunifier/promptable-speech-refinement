@@ -188,6 +188,7 @@ def separate_audio_task(
     """
     import torch
     import torchaudio
+    import soundfile as sf
     import time
     import subprocess
     import shutil
@@ -288,7 +289,11 @@ def separate_audio_task(
         sample_rate = processor.audio_sampling_rate
         
         # Load and preprocess audio
-        audio, orig_sr = torchaudio.load(audio_path)
+        audio_np, orig_sr = sf.read(audio_path, always_2d=True)
+        audio = torch.tensor(audio_np, dtype=torch.float32).transpose(0, 1)
+
+        if audio.shape[0] > 1:
+            audio = audio.mean(dim=0, keepdim=True)
         if orig_sr != sample_rate:
             resampler = torchaudio.transforms.Resample(orig_sr, sample_rate)
             audio = resampler(audio)
@@ -390,15 +395,20 @@ def separate_audio_task(
         clean_path = output_base.with_suffix(".clean.wav")
         
         # Save original audio
-        torchaudio.save(str(original_path), audio.cpu(), sample_rate)
+        original_np = audio.detach().cpu().squeeze(0).numpy()
+        sf.write(str(original_path), original_np, sample_rate)
         
         # Save separated audio
         if mode == "extract":
-            torchaudio.save(str(ghost_path), target_audio, sample_rate)
-            torchaudio.save(str(clean_path), residual_audio, sample_rate)
+            ghost_np = target_audio.detach().cpu().squeeze(0).numpy()
+            sf.write(str(ghost_path), ghost_np, sample_rate)
+            clean_np = residual_audio.detach().cpu().squeeze(0).numpy()
+            sf.write(str(clean_path), clean_np, sample_rate)
         else:
-            torchaudio.save(str(ghost_path), target_audio, sample_rate)
-            torchaudio.save(str(clean_path), residual_audio, sample_rate)
+            ghost_np = target_audio.detach().cpu().squeeze(0).numpy()
+            sf.write(str(ghost_path), ghost_np, sample_rate)
+            clean_np = residual_audio.detach().cpu().squeeze(0).numpy()
+            sf.write(str(clean_path), clean_np, sample_rate)
         
         update_progress(100, "Complete!")
         
